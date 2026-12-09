@@ -10,11 +10,9 @@ import java.util.Set;
 import java.util.UUID;
 
 @Entity
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-@Getter @Setter
 @Table(name = "trips")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Trip {
 
     @Id @GeneratedValue(strategy = GenerationType.UUID)
@@ -23,10 +21,8 @@ public class Trip {
     @Column(nullable = false)
     private UUID riderId;
 
-    @Setter(AccessLevel.NONE)
     private UUID driverId;
 
-    @Setter(AccessLevel.NONE)
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     private TripStatus status;
@@ -52,8 +48,14 @@ public class Trip {
     private Instant updatedAt;
 
     @Version
-    @Setter(AccessLevel.NONE)
     private Long version;
+
+    public Trip(UUID riderId, Location pickupLocation, Location dropoffLocation) {
+        this.riderId = riderId;
+        this.status = TripStatus.REQUESTED;
+        this.pickupLocation = pickupLocation;
+        this.dropoffLocation = dropoffLocation;
+    }
 
     @PrePersist
     public void onCreate() {

@@ -23,12 +23,11 @@ public class TripService {
     private final TripEventProducer tripEventProducer;
 
     public Trip createTrip(TripRequestDto tripRequestDto) {
-        Trip trip = Trip.builder()
-                .riderId(tripRequestDto.riderId())
-                .status(TripStatus.REQUESTED)
-                .pickupLocation(tripRequestDto.pickupLocation())
-                .dropoffLocation(tripRequestDto.dropoffLocation())
-                .build();
+        Trip trip = new Trip(
+                tripRequestDto.riderId(),
+                tripRequestDto.pickupLocation(),
+                tripRequestDto.dropoffLocation()
+        );
 
         Trip savedTrip = tripRepository.save(trip);
 
