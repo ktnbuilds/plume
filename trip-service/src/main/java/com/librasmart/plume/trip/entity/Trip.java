@@ -67,15 +67,15 @@ public class Trip {
     }
 
     public void transitionTo(TripStatus next) {
-        if (next == TripStatus.ACCEPTED) {
-            throw new IllegalArgumentException("Use accept(driverId) to move a trip to ACCEPTED");
+        if (next == TripStatus.ASSIGNED) {
+            throw new IllegalArgumentException("Use assign(driverId) to move a trip to ASSIGNED");
         }
         moveTo(next);
     }
 
-    public void accept(UUID driverId) {
+    public void assign(UUID driverId) {
         Objects.requireNonNull(driverId, "driverId must not be null");
-        moveTo(TripStatus.ACCEPTED);
+        moveTo(TripStatus.ASSIGNED);
         this.driverId = driverId;
     }
 
