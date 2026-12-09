@@ -43,6 +43,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.failure(ex.getMessage(), null));
     }
 
+    @ExceptionHandler(EventNotFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleEventNotFound(EventNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.failure(ex.getMessage(), null));
+    }
+
     @ExceptionHandler(InvalidSortFieldException.class)
     public ResponseEntity<ApiResponse<Void>> handleInvalidSortField(InvalidSortFieldException ex) {
         Map<String, String> errors = new LinkedHashMap<>();

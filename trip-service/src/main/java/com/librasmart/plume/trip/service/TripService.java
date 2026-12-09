@@ -1,17 +1,21 @@
 package com.librasmart.plume.trip.service;
 
 import com.librasmart.plume.trip.dto.TripRequestDto;
+import com.librasmart.plume.trip.entity.EventType;
+import com.librasmart.plume.trip.entity.OutboxEvent;
 import com.librasmart.plume.trip.entity.Trip;
 import com.librasmart.plume.trip.entity.TripStatus;
-import com.librasmart.plume.trip.event.TripEventProducer;
-import com.librasmart.plume.trip.event.TripRequestedEvent;
+import com.librasmart.plume.trip.event.TripRequested;
 import com.librasmart.plume.trip.exception.TripNotFoundException;
+import com.librasmart.plume.trip.repository.OutboxEventRepository;
 import com.librasmart.plume.trip.repository.TripRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.UUID;
 
@@ -20,8 +24,10 @@ import java.util.UUID;
 public class TripService {
 
     private final TripRepository tripRepository;
-    private final TripEventProducer tripEventProducer;
+    private final OutboxEventRepository outboxEventRepository;
+    private final ObjectMapper objectMapper;
 
+    @Transactional
     public Trip createTrip(TripRequestDto tripRequestDto) {
         Trip trip = new Trip(
                 tripRequestDto.riderId(),
@@ -31,7 +37,7 @@ public class TripService {
 
         Trip savedTrip = tripRepository.save(trip);
 
-        TripRequestedEvent event = new TripRequestedEvent(
+        TripRequested event = new TripRequested(
                 savedTrip.getId(),
                 savedTrip.getRiderId(),
                 savedTrip.getPickupLocation(),
@@ -39,7 +45,10 @@ public class TripService {
                 savedTrip.getRequestedAt()
         );
 
-        tripEventProducer.publishTripRequested(event);
+        ObjectNode payload = objectMapper.valueToTree(event);
+
+        OutboxEvent outboxEvent = new OutboxEvent(savedTrip.getId(), EventType.TRIP_REQUESTED, payload);
+        outboxEventRepository.save(outboxEvent);
 
         return savedTrip;
     }

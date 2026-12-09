@@ -1,19 +1,22 @@
 package com.librasmart.plume.trip.event;
 
-import com.librasmart.plume.trip.config.KafkaTopics;
 import lombok.RequiredArgsConstructor;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+
+import java.util.concurrent.CompletableFuture;
 
 @Component
 @RequiredArgsConstructor
 public class TripEventProducer {
 
-    private static final String TOPIC = KafkaTopics.TRIP_REQUESTED;
+    public static final String TOPIC = "trip-events";
 
-    private final KafkaTemplate<String, TripRequestedEvent> kafkaTemplate;
+    private final KafkaTemplate<String, JsonNode> kafkaTemplate;
 
-    public void publishTripRequested(TripRequestedEvent event) {
-        kafkaTemplate.send(TOPIC, event.tripId().toString(), event);
+    public CompletableFuture<SendResult<String, JsonNode>> publish(String key, JsonNode payload) {
+        return kafkaTemplate.send(TOPIC, key, payload);
     }
 }

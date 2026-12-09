@@ -5,7 +5,7 @@ import com.librasmart.plume.trip.entity.Location;
 import java.time.Instant;
 import java.util.UUID;
 
-public record TripRequestedEvent(
+public record TripRequested(
         UUID tripId,
         UUID riderId,
         Location pickupLocation,
