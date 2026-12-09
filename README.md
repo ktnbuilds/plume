@@ -6,7 +6,7 @@ The project models the core ride-request workflow: a rider requests a trip, the 
 
 Rather than building this as a single monolithic application, Plume is being developed as a collection of independently deployable services that communicate asynchronously through Apache Kafka.
 
-> **Project status:** In active development. Core trip management and initial inter-service event communication are implemented. Driver matching and the broader ride-hailing workflow are being developed incrementally.
+> **Project status:** In active development. Trip management, the transactional outbox with its publishing relay, and event consumption in the Matching Service are implemented. Driver matching and the broader ride-hailing workflow are being developed incrementally.
 
 ---
 
@@ -14,8 +14,8 @@ Rather than building this as a single monolithic application, Plume is being dev
 
 Plume currently consists of two services:
 
-- **Rider Service:** Responsible for trip management, including creating and persisting trip requests.
-- **Matching Service:** Consumes trip-request events and serves as the foundation for driver discovery and assignment.
+- **Trip Service:** Responsible for trip management: creating, retrieving, listing and cancelling trips, and publishing trip events through a transactional outbox.
+- **Matching Service:** Consumes trip events and serves as the foundation for driver discovery and assignment.
 
 Services communicate through Kafka rather than making synchronous HTTP calls to one another.
 
@@ -26,7 +26,7 @@ flowchart TD
     Rider["Rider / Client"]
 
     subgraph Services["Application Services"]
-        RS["Rider Service"]
+        TS["Trip Service"]
         MS["Matching Service"]
     end
 
@@ -36,14 +36,12 @@ flowchart TD
         K["Apache Kafka"]
     end
 
-    Rider -->|"HTTP Request"| RS
-    RS -->|"Persist trip"| DB
-    RS -->|"Persist event in same transaction"| OB
-    OB -.->|"Event publishing relay (in development)"| K
-    K -->|"trip-requested"| MS
+    Rider -->|"HTTP Request"| TS
+    TS -->|"Persist trip"| DB
+    TS -->|"Persist event in same transaction"| OB
+    OB -->|"Scheduled outbox publisher"| K
+    K -->|"trip-events"| MS
 ```
-
-*The diagram represents the intended outbox-based event flow. The outbox persistence mechanism is implemented; its publishing relay is still being developed.*
 
 ---
 
@@ -54,19 +52,20 @@ flowchart TD
 The application separates responsibilities into independently deployable Spring Boot services.
 
 - **Service boundaries:** Trip management and driver matching are separated into distinct services.
-- **Independent persistence:** The Rider Service owns its trip data, while other services consume events rather than directly accessing its database.
+- **Independent persistence:** The Trip Service owns its trip data, while other services consume events rather than directly accessing its database.
 - **Asynchronous communication:** Apache Kafka provides the communication layer between services, reducing direct runtime dependencies.
 
 ### 2. Event-Driven Communication with Apache Kafka
 
 Kafka is used to facilitate asynchronous communication between services.
 
-- Implemented event production in the Rider Service for trip requests.
-- Implemented event consumption in the Matching Service using Kafka consumers.
-- Configured JSON serialization and deserialization for event payloads.
-- Configured Kafka consumer groups to support independent event consumption and offset management.
+- All trip events are published to a single `trip-events` topic, keyed by trip ID so that each trip's events are consumed in order.
+- Every event carries an envelope (`eventId`, `eventType`, `occurredAt`) alongside its domain fields.
+- The Matching Service deserializes events polymorphically based on `eventType`, using a sealed `TripEvent` hierarchy. Unrecognised event types fall back to an `UnknownTripEvent` instead of breaking the consumer.
+- Kafka type headers are disabled, so services share an event contract (field names and `eventType` values) rather than Java class names.
+- Kafka consumer groups support independent event consumption and offset management.
 
-The initial integration uses a `trip-requested` event to communicate the creation of a new trip to the Matching Service.
+The first event, `TRIP_REQUESTED`, tells the Matching Service that a new trip has been created.
 
 ### 3. Transactional Outbox Pattern
 
@@ -76,9 +75,32 @@ When a trip is created, the trip record and its corresponding event are persiste
 
 This ensures that either both records are committed or neither is, preventing inconsistencies where a trip is successfully persisted but its corresponding event is lost.
 
-The outbox persistence mechanism is implemented. The event publishing relay is currently under development.
+A scheduled **outbox publisher** then relays these events to Kafka:
 
-### 4. Containerized Infrastructure
+- It picks up unpublished events in creation order, one at a time.
+- It waits for Kafka to acknowledge each event before marking it as published.
+- If publishing fails, it stops and retries on the next run, preserving order.
+
+This gives **at-least-once** delivery: an event may occasionally be delivered more than once (for example, if the service stops between sending and marking it as published), so consumers should deduplicate using `eventId`.
+
+### 4. Trip Lifecycle State Machine
+
+Trip status changes are enforced by an explicit state machine:
+
+```mermaid
+stateDiagram-v2
+    [*] --> REQUESTED
+    REQUESTED --> ASSIGNED
+    REQUESTED --> CANCELLED
+    REQUESTED --> NO_DRIVERS_AVAILABLE
+    ASSIGNED --> IN_PROGRESS
+    ASSIGNED --> CANCELLED
+    IN_PROGRESS --> COMPLETED
+```
+
+Invalid transitions are rejected with `409 Conflict`. Trips also use optimistic locking, so concurrent updates to the same trip cannot silently overwrite each other.
+
+### 5. Containerized Infrastructure
 
 Docker Compose is used to manage the local development infrastructure, including PostgreSQL, Apache Kafka, and Redis.
 
@@ -90,8 +112,8 @@ This provides a reproducible environment for developing and testing the services
 
 | Category | Technologies |
 |---|---|
-| Language | Java |
-| Framework | Spring Boot |
+| Language | Java 21 |
+| Framework | Spring Boot 4 |
 | Database | PostgreSQL |
 | Messaging | Apache Kafka |
 | Caching | Redis (infrastructure provisioned; integration pending) |
@@ -105,7 +127,7 @@ This provides a reproducible environment for developing and testing the services
 
 ```text
 plume/
-├── rider-service/
+├── trip-service/
 │   └── src/
 │       ├── main/
 │       └── test/
@@ -116,6 +138,7 @@ plume/
 │       └── test/
 │
 ├── compose.yaml
+├── .env.example
 └── README.md
 ```
 
@@ -141,17 +164,21 @@ cd plume
 
 ### 2. Configure environment variables
 
-The Rider Service uses environment variables for its database connection:
+Docker Compose reads `POSTGRES_PASSWORD` from a `.env` file in the repository root. Create it from the example and set your own password:
+
+```bash
+cp .env.example .env
+```
+
+The Trip Service uses environment variables for its database connection:
 
 ```env
-DB_URL=jdbc:postgresql://localhost:5433/rider_db
-DB_USER=rider_user
+DB_URL=jdbc:postgresql://localhost:5433/trip_db
+DB_USER=trip_user
 DB_PASSWORD=your_database_password
 ```
 
-Configure the corresponding variables in your local environment before starting the service.
-
-The Docker Compose configuration also expects `POSTGRES_PASSWORD` when starting PostgreSQL.
+Configure these in your local environment before starting the service. `DB_PASSWORD` must match `POSTGRES_PASSWORD`.
 
 ### 3. Start the infrastructure
 
@@ -168,7 +195,7 @@ Start each Spring Boot service independently from its respective directory.
 For example:
 
 ```bash
-cd rider-service
+cd trip-service
 ./mvnw spring-boot:run
 ```
 
@@ -179,19 +206,47 @@ cd matching-service
 ./mvnw spring-boot:run
 ```
 
+### 5. Try it out
+
+Create a trip:
+
+```bash
+curl -X POST http://localhost:8081/api/trips \
+  -H "Content-Type: application/json" \
+  -d '{
+        "riderId": "3f1c2a4e-8b7d-4c6a-9e2f-1a2b3c4d5e6f",
+        "pickupLocation":  { "latitude": 6.5244, "longitude": 3.3792 },
+        "dropoffLocation": { "latitude": 6.4550, "longitude": 3.3941 }
+      }'
+```
+
+Within about a second, the outbox publisher sends a `TRIP_REQUESTED` event to Kafka and the Matching Service logs it.
+
+### Trip Service API
+
+All endpoints are served under `/api` on port `8081`, and every response is wrapped in a consistent `ApiResponse` envelope.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/trips` | Request a new trip |
+| `GET` | `/api/trips/{tripId}` | Get a trip by ID |
+| `GET` | `/api/trips` | List trips (paged; max page size 50; sortable by `requestedAt`, `updatedAt`) |
+| `PATCH` | `/api/trips/{tripId}/cancel` | Cancel a trip |
+
 ---
 
 ## Development Roadmap
 
 Plume is being developed incrementally, with the following areas forming the broader development roadmap:
 
-- [x] Initial Rider Service implementation with PostgreSQL persistence.
+- [x] Initial Trip Service implementation with PostgreSQL persistence.
 - [x] Initial Matching Service setup.
 - [x] Kafka producer and consumer integration.
 - [x] Trip-request event serialization and deserialization.
 - [x] Transactional outbox table and atomic event persistence.
-- [ ] Outbox event publishing relay.
-- [ ] Reliable event delivery, failure handling, and consumer idempotency.
+- [x] Outbox event publishing relay with ordered, at-least-once delivery.
+- [x] Polymorphic event consumption with a single `trip-events` topic.
+- [ ] Consumer idempotency, dead-letter handling, and broader failure handling.
 - [ ] Driver Service for driver registration, profiles, availability, and location updates.
 - [ ] Nearby driver discovery and trip assignment.
 - [ ] Driver reservation and concurrency handling.
