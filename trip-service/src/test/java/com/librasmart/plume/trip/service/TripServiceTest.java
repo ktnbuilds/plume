@@ -2,7 +2,6 @@ package com.librasmart.plume.trip.service;
 
 import com.librasmart.plume.trip.dto.TripRequestDto;
 import com.librasmart.plume.trip.entity.EventType;
-import com.librasmart.plume.trip.entity.Location;
 import com.librasmart.plume.trip.entity.OutboxEvent;
 import com.librasmart.plume.trip.entity.Trip;
 import com.librasmart.plume.trip.entity.TripStatus;
@@ -30,8 +29,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
+import static com.librasmart.plume.trip.util.TripTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,11 +41,6 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class TripServiceTest {
-
-    private static final UUID TRIP_ID = UUID.fromString("7f3a9c21-6d84-4e52-a1b7-93c5d8e20f46");
-    private static final UUID RIDER_ID = UUID.fromString("8cb305d9-b23a-4ad1-9ca2-5c0e9c9e0076");
-    private static final Location PICKUP_LOCATION = new Location(6.5244, 3.3792);
-    private static final Location DROPOFF_LOCATION = new Location(6.4550, 3.3941);
 
     @Mock
     private TripRepository tripRepository;
@@ -63,7 +57,7 @@ class TripServiceTest {
     @Test
     @DisplayName("Should save a trip and an outbox event when the request is valid")
     void createTrip_validRequest_savesTripAndOutboxEvent() {
-        TripRequestDto tripRequestDto = new TripRequestDto(RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION);
+        TripRequestDto tripRequestDto = createTripRequestDto();
         ObjectNode payload = JsonNodeFactory.instance.objectNode();
 
         stubTripSaveWithIdAndTimestamps();
@@ -102,7 +96,7 @@ class TripServiceTest {
     @Test
     @DisplayName("Should not save an outbox event when saving the trip fails")
     void createTrip_tripSaveFails_doesNotSaveOutboxEvent() {
-        TripRequestDto tripRequestDto = new TripRequestDto(RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION);
+        TripRequestDto tripRequestDto = createTripRequestDto();
         RuntimeException exception = new RuntimeException("Database error");
 
         when(tripRepository.save(any(Trip.class))).thenThrow(exception);
@@ -116,7 +110,7 @@ class TripServiceTest {
     @Test
     @DisplayName("Should propagate the exception when saving the outbox event fails")
     void createTrip_outboxSaveFails_throwsException() {
-        TripRequestDto tripRequestDto = new TripRequestDto(RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION);
+        TripRequestDto tripRequestDto = createTripRequestDto();
         ObjectNode payload = JsonNodeFactory.instance.objectNode();
         RuntimeException exception = new RuntimeException("Database error");
 
@@ -131,7 +125,7 @@ class TripServiceTest {
     @Test
     @DisplayName("Should return a trip when it exists")
     void getTrip_tripExists_returnsTrip() {
-        Trip trip = new Trip(RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION);
+        Trip trip = createTrip();
         when(tripRepository.findById(TRIP_ID)).thenReturn(Optional.of(trip));
 
         Trip result = tripService.getTrip(TRIP_ID);
@@ -153,7 +147,7 @@ class TripServiceTest {
     @DisplayName("Should return the requested page of trips")
     void listTrips_validPageable_returnsPageOfTrips() {
         Pageable pageable = PageRequest.of(1, 2, Sort.by("requestedAt").descending());
-        Trip trip = new Trip(RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION);
+        Trip trip = createTrip();
         Page<Trip> page = new PageImpl<>(List.of(trip), pageable, 3);
 
         when(tripRepository.findAll(pageable)).thenReturn(page);
@@ -167,7 +161,7 @@ class TripServiceTest {
     @Test
     @DisplayName("Should cancel a trip when it exists")
     void cancelTrip_tripExists_cancelsTrip() {
-        Trip trip = new Trip(RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION);
+        Trip trip = createTrip();
         when(tripRepository.findById(TRIP_ID)).thenReturn(Optional.of(trip));
 
         tripService.cancelTrip(TRIP_ID);
