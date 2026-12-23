@@ -82,6 +82,7 @@ public class Trip {
     }
 
     private void moveTo(TripStatus next) {
+        Objects.requireNonNull(next, "next status must not be null");
         Set<TripStatus> allowed = status.allowedNext();
         if (!allowed.contains(next)) {
             throw new InvalidTripStatusTransitionException(status, next, allowed);
