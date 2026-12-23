@@ -9,10 +9,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.Arrays;
+import java.util.UUID;
 import java.util.stream.Stream;
 
-import static com.librasmart.plume.trip.util.TripTestData.DRIVER_ID;
-import static com.librasmart.plume.trip.util.TripTestData.createTrip;
+import static com.librasmart.plume.trip.util.TripTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -150,6 +150,58 @@ class TripTest {
         assertThatThrownBy(() -> trip.transitionTo(nextStatus)).isInstanceOf(InvalidTripStatusTransitionException.class);
 
         assertThat(trip.getStatus()).isEqualTo(currentStatus);
+    }
+
+    @Test
+    @DisplayName("Should assign a driver and set trip status to ASSIGNED")
+    void assign_requestedTrip_setsDriverAndAssignedStatus() {
+        Trip trip = createTrip();
+
+        trip.assign(DRIVER_ID);
+
+        assertThat(trip.getStatus()).isEqualTo(TripStatus.ASSIGNED);
+        assertThat(trip.getDriverId()).isEqualTo(DRIVER_ID);
+    }
+
+    @Test
+    @DisplayName("Should reject a null driver id")
+    void assign_requestedTrip_rejectsNullDriverId() {
+        Trip trip = createTrip();
+
+        assertThatThrownBy(() -> trip.assign(null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("driverId must not be null");
+
+        assertThat(trip.getStatus()).isEqualTo(TripStatus.REQUESTED);
+        assertThat(trip.getDriverId()).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = { "REQUESTED" })
+    @DisplayName("Should reject driver assignment when trip is not REQUESTED")
+    void assign_nonRequestedTrip_rejectsAssignment(TripStatus currentStatus) {
+        Trip trip = createTrip();
+        moveTripToStatus(trip, currentStatus);
+        UUID originalDriverId = trip.getDriverId();
+
+        assertThatThrownBy(() -> trip.assign(ANOTHER_DRIVER_ID)).isInstanceOf(InvalidTripStatusTransitionException.class);
+
+        assertThat(trip.getStatus()).isEqualTo(currentStatus);
+        assertThat(trip.getDriverId()).isEqualTo(originalDriverId);
+    }
+
+    @Test
+    @DisplayName("Should reject driver assignment when trip is CANCELLED with a driver already assigned")
+    void assign_cancelledTripWithDriver_rejectsAssignment() {
+        Trip trip = createTrip();
+        trip.assign(DRIVER_ID);
+        trip.transitionTo(TripStatus.CANCELLED);
+        UUID originalDriverId = trip.getDriverId();
+
+        assertThatThrownBy(() -> trip.assign(ANOTHER_DRIVER_ID)).isInstanceOf(InvalidTripStatusTransitionException.class);
+
+        assertThat(trip.getStatus()).isEqualTo(TripStatus.CANCELLED);
+        assertThat(trip.getDriverId()).isEqualTo(originalDriverId);
     }
 
     private static Stream<Arguments> terminalStatusTransitions() {
