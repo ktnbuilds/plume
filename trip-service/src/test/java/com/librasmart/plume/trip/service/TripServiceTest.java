@@ -5,7 +5,9 @@ import com.librasmart.plume.trip.entity.EventType;
 import com.librasmart.plume.trip.entity.OutboxEvent;
 import com.librasmart.plume.trip.entity.Trip;
 import com.librasmart.plume.trip.entity.TripStatus;
+import com.librasmart.plume.trip.event.TripCancelled;
 import com.librasmart.plume.trip.event.TripRequested;
+import com.librasmart.plume.trip.exception.InvalidTripStatusTransitionException;
 import com.librasmart.plume.trip.exception.TripNotFoundException;
 import com.librasmart.plume.trip.repository.OutboxEventRepository;
 import com.librasmart.plume.trip.repository.TripRepository;
@@ -160,15 +162,79 @@ class TripServiceTest {
     }
 
     @Test
-    @DisplayName("Should cancel a trip when it exists")
-    void cancelTrip_tripExists_cancelsTrip() {
+    @DisplayName("Should cancel a trip and save an outbox event when the trip exists")
+    void cancelTrip_tripExists_cancelsTripAndSavesOutboxEvent() {
         Trip trip = createTrip();
+        ReflectionTestUtils.setField(trip, "id", TRIP_ID);
+        trip.assign(DRIVER_ID);
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+
         when(tripRepository.findById(TRIP_ID)).thenReturn(Optional.of(trip));
+        when(objectMapper.<ObjectNode>valueToTree(any(TripCancelled.class))).thenReturn(payload);
 
         tripService.cancelTrip(TRIP_ID);
 
-        assertThat(trip.getStatus()).isEqualTo(TripStatus.CANCELLED);
         verify(tripRepository).findById(TRIP_ID);
+        assertThat(trip.getStatus()).isEqualTo(TripStatus.CANCELLED);
+        assertThat(trip.getCancelledAt()).isNotNull();
+
+        // Verify that the TripCancelled event contains the correct trip details
+        ArgumentCaptor<TripCancelled> eventCaptor = ArgumentCaptor.forClass(TripCancelled.class);
+        verify(objectMapper).valueToTree(eventCaptor.capture());
+        assertThat(eventCaptor.getValue()).isEqualTo(
+                new TripCancelled(TRIP_ID, RIDER_ID, DRIVER_ID, trip.getCancelledAt())
+        );
+
+        // Verify that the outbox event contains the expected data and is initially unpublished
+        ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(outboxCaptor.capture());
+        OutboxEvent outboxEvent = outboxCaptor.getValue();
+        assertThat(outboxEvent.getTripId()).isEqualTo(TRIP_ID);
+        assertThat(outboxEvent.getEventType()).isEqualTo(EventType.TRIP_CANCELLED);
+        assertThat(outboxEvent.getPayload()).isSameAs(payload);
+        assertThat(outboxEvent.getPublishedAt()).isNull();
+
+        // Verify that the trip is saved before the outbox event
+        InOrder inOrder = inOrder(tripRepository, outboxEventRepository);
+        inOrder.verify(tripRepository).save(trip);
+        inOrder.verify(outboxEventRepository).save(outboxEvent);
+    }
+
+    @Test
+    @DisplayName("Should not save an outbox event when saving the cancelled trip fails")
+    void cancelTrip_tripSaveFails_doesNotSaveOutboxEvent() {
+        Trip trip = createTrip();
+        ReflectionTestUtils.setField(trip, "id", TRIP_ID);
+        RuntimeException exception = new RuntimeException("Database error");
+
+        when(tripRepository.findById(TRIP_ID)).thenReturn(Optional.of(trip));
+        when(tripRepository.save(trip)).thenThrow(exception);
+
+        assertThatThrownBy(() -> tripService.cancelTrip(TRIP_ID)).isSameAs(exception);
+
+        assertThat(trip.getStatus()).isEqualTo(TripStatus.CANCELLED);
+        assertThat(trip.getCancelledAt()).isNotNull();
+        verify(tripRepository).save(trip);
+        verifyNoInteractions(objectMapper, outboxEventRepository);
+    }
+
+    @Test
+    @DisplayName("Should throw InvalidTripStatusTransitionException when the trip cannot be cancelled")
+    void cancelTrip_tripNotCancellable_throwsInvalidTripStatusTransitionException() {
+        Trip trip = createTrip();
+        ReflectionTestUtils.setField(trip, "id", TRIP_ID);
+        trip.assign(DRIVER_ID);
+        trip.start();
+
+        when(tripRepository.findById(TRIP_ID)).thenReturn(Optional.of(trip));
+
+        assertThatThrownBy(() -> tripService.cancelTrip(TRIP_ID))
+                .isInstanceOf(InvalidTripStatusTransitionException.class);
+
+        assertThat(trip.getStatus()).isEqualTo(TripStatus.IN_PROGRESS);
+        assertThat(trip.getStartedAt()).isNotNull();
+        verify(tripRepository, never()).save(trip);
+        verifyNoInteractions(objectMapper, outboxEventRepository);
     }
 
     @Test
@@ -177,7 +243,10 @@ class TripServiceTest {
         when(tripRepository.findById(TRIP_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> tripService.cancelTrip(TRIP_ID)).isInstanceOf(TripNotFoundException.class);
+
         verify(tripRepository).findById(TRIP_ID);
+        verify(tripRepository, never()).save(any(Trip.class));
+        verifyNoInteractions(objectMapper, outboxEventRepository);
     }
 
     private void stubTripSaveWithIdAndTimestamps() {

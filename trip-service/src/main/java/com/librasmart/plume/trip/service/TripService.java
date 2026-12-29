@@ -3,6 +3,7 @@ package com.librasmart.plume.trip.service;
 import com.librasmart.plume.trip.dto.TripRequestDto;
 import com.librasmart.plume.trip.entity.OutboxEvent;
 import com.librasmart.plume.trip.entity.Trip;
+import com.librasmart.plume.trip.event.TripCancelled;
 import com.librasmart.plume.trip.event.TripEvent;
 import com.librasmart.plume.trip.event.TripRequested;
 import com.librasmart.plume.trip.exception.TripNotFoundException;
@@ -61,6 +62,17 @@ public class TripService {
     public void cancelTrip(UUID tripId) {
         Trip trip = getTrip(tripId);
         trip.cancel();
+
+        tripRepository.save(trip);
+
+        TripCancelled event = new TripCancelled(
+                trip.getId(),
+                trip.getRiderId(),
+                trip.getDriverId(),
+                trip.getCancelledAt()
+        );
+
+        saveToOutbox(event);
     }
 
     private void saveToOutbox(TripEvent event) {
