@@ -230,7 +230,7 @@ All endpoints are served under `/api` on port `8081`, and every response is wrap
 |---|---|---|
 | `POST` | `/api/trips` | Request a new trip |
 | `GET` | `/api/trips/{tripId}` | Get a trip by ID |
-| `GET` | `/api/trips` | List trips (paged; max page size 50; sortable by `requestedAt`, `updatedAt`) |
+| `GET` | `/api/trips` | List trips (paged; max page size 50; sortable by `requestedAt`) |
 | `PATCH` | `/api/trips/{tripId}/cancel` | Cancel a trip |
 
 ---

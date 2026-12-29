@@ -26,7 +26,7 @@ import java.util.UUID;
 public class TripController {
 
     private final TripService tripService;
-    private static final Set<String> SORTABLE_FIELDS = Set.of("requestedAt", "updatedAt");
+    private static final Set<String> SORTABLE_FIELDS = Set.of("requestedAt");
 
     @PostMapping
     public ResponseEntity<ApiResponse<TripResponseDto>> requestTrip(@Valid @RequestBody TripRequestDto tripRequestDto) {
