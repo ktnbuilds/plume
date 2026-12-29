@@ -7,7 +7,19 @@ import com.librasmart.plume.trip.entity.TripStatus;
 import java.time.Instant;
 import java.util.UUID;
 
-public record TripResponseDto(UUID id, UUID riderId, UUID driverId, TripStatus status, Location pickupLocation, Location dropoffLocation, Instant requestedAt, Instant updatedAt) {
+public record TripResponseDto(
+        UUID id,
+        UUID riderId,
+        UUID driverId,
+        TripStatus status,
+        Location pickupLocation,
+        Location dropoffLocation,
+        Instant requestedAt,
+        Instant assignedAt,
+        Instant startedAt,
+        Instant completedAt,
+        Instant cancelledAt
+) {
 
     public static TripResponseDto from(Trip trip) {
         return new TripResponseDto(
@@ -18,7 +30,10 @@ public record TripResponseDto(UUID id, UUID riderId, UUID driverId, TripStatus s
                 trip.getPickupLocation(),
                 trip.getDropoffLocation(),
                 trip.getRequestedAt(),
-                trip.getUpdatedAt()
+                trip.getAssignedAt(),
+                trip.getStartedAt(),
+                trip.getCompletedAt(),
+                trip.getCancelledAt()
         );
     }
 }
