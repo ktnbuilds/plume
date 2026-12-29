@@ -34,10 +34,7 @@ import static com.librasmart.plume.trip.util.TripTestData.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class TripServiceTest {
@@ -65,20 +62,22 @@ class TripServiceTest {
 
         Trip result = tripService.createTrip(tripRequestDto);
 
-        // The returned trip is the saved one, built from the request
+        // Verify that the returned trip contains the expected data
         assertThat(result.getId()).isEqualTo(TRIP_ID);
         assertThat(result.getRiderId()).isEqualTo(RIDER_ID);
         assertThat(result.getPickupLocation()).isEqualTo(PICKUP_LOCATION);
         assertThat(result.getDropoffLocation()).isEqualTo(DROPOFF_LOCATION);
         assertThat(result.getStatus()).isEqualTo(TripStatus.REQUESTED);
+        assertThat(result.getRequestedAt()).isNotNull();
 
-        // The domain event is built from the saved trip (with its generated id and timestamp)
+        // Verify that the TripRequested event contains the correct trip details
         ArgumentCaptor<TripRequested> eventCaptor = ArgumentCaptor.forClass(TripRequested.class);
         verify(objectMapper).valueToTree(eventCaptor.capture());
-        assertThat(eventCaptor.getValue()).isEqualTo(new TripRequested(
-                TRIP_ID, RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION, result.getRequestedAt()));
+        assertThat(eventCaptor.getValue()).isEqualTo(
+                new TripRequested(TRIP_ID, RIDER_ID, PICKUP_LOCATION, DROPOFF_LOCATION, result.getRequestedAt())
+        );
 
-        // The outbox row carries the trip id, event type and serialized payload
+        // Verify that the outbox event contains the expected data and is initially unpublished
         ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
         verify(outboxEventRepository).save(outboxCaptor.capture());
         OutboxEvent outboxEvent = outboxCaptor.getValue();
@@ -87,10 +86,10 @@ class TripServiceTest {
         assertThat(outboxEvent.getPayload()).isSameAs(payload);
         assertThat(outboxEvent.getPublishedAt()).isNull();
 
-        // The trip is saved before the outbox event, so the event can reference its id
+        // Verify that the trip is saved before the outbox event
         InOrder inOrder = inOrder(tripRepository, outboxEventRepository);
         inOrder.verify(tripRepository).save(any(Trip.class));
-        inOrder.verify(outboxEventRepository).save(any(OutboxEvent.class));
+        inOrder.verify(outboxEventRepository).save(outboxEvent);
     }
 
     @Test
@@ -119,6 +118,8 @@ class TripServiceTest {
         when(outboxEventRepository.save(any(OutboxEvent.class))).thenThrow(exception);
 
         assertThatThrownBy(() -> tripService.createTrip(tripRequestDto)).isSameAs(exception);
+        verify(tripRepository).save(any(Trip.class));
+        verify(objectMapper).valueToTree(any(TripRequested.class));
         verify(outboxEventRepository).save(any(OutboxEvent.class));
     }
 
