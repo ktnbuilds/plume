@@ -13,5 +13,5 @@ public record TripRequested(
         UUID riderId,
         Location pickupLocation,
         Location dropoffLocation,
-        Instant requestedAt
+        Instant occurredAt
 ) implements TripEvent { }
