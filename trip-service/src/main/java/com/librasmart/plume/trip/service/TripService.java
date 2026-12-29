@@ -1,9 +1,9 @@
 package com.librasmart.plume.trip.service;
 
 import com.librasmart.plume.trip.dto.TripRequestDto;
-import com.librasmart.plume.trip.entity.EventType;
 import com.librasmart.plume.trip.entity.OutboxEvent;
 import com.librasmart.plume.trip.entity.Trip;
+import com.librasmart.plume.trip.event.TripEvent;
 import com.librasmart.plume.trip.event.TripRequested;
 import com.librasmart.plume.trip.exception.TripNotFoundException;
 import com.librasmart.plume.trip.repository.OutboxEventRepository;
@@ -44,10 +44,7 @@ public class TripService {
                 savedTrip.getRequestedAt()
         );
 
-        ObjectNode payload = objectMapper.valueToTree(event);
-
-        OutboxEvent outboxEvent = new OutboxEvent(savedTrip.getId(), EventType.TRIP_REQUESTED, payload);
-        outboxEventRepository.save(outboxEvent);
+        saveToOutbox(event);
 
         return savedTrip;
     }
@@ -64,5 +61,10 @@ public class TripService {
     public void cancelTrip(UUID tripId) {
         Trip trip = getTrip(tripId);
         trip.cancel();
+    }
+
+    private void saveToOutbox(TripEvent event) {
+        ObjectNode payload = objectMapper.valueToTree(event);
+        outboxEventRepository.save(new OutboxEvent(event.tripId(), event.eventType(), payload));
     }
 }

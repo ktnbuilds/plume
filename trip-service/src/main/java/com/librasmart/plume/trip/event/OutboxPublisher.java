@@ -40,7 +40,6 @@ public class OutboxPublisher {
 
                 message.put("eventId", event.getId().toString());
                 message.put("eventType", event.getEventType().name());
-                message.put("occurredAt", event.getCreatedAt().toString());
 
                 tripEventProducer.publish(event.getTripId().toString(), message)
                         .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);

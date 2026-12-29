@@ -1,5 +1,6 @@
 package com.librasmart.plume.trip.event;
 
+import com.librasmart.plume.trip.entity.EventType;
 import com.librasmart.plume.trip.entity.Location;
 
 import java.time.Instant;
@@ -10,5 +11,8 @@ public record TripRequested(
         UUID riderId,
         Location pickupLocation,
         Location dropoffLocation,
-        Instant requestedAt
-) {}
+        Instant occurredAt
+) implements TripEvent {
+    @Override
+    public EventType eventType() { return EventType.TRIP_REQUESTED; }
+}
