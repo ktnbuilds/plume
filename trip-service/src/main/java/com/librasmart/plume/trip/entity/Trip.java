@@ -56,6 +56,16 @@ public class Trip {
     @Column(nullable = false, updatable = false)
     private Instant requestedAt;
 
+    private Instant assignedAt;
+
+    private Instant startedAt;
+
+    private Instant completedAt;
+
+    private Instant cancelledAt;
+
+    private Instant searchExpiredAt;
+
     @Column(nullable = false)
     private Instant updatedAt;
 
@@ -80,21 +90,34 @@ public class Trip {
         this.updatedAt = Instant.now();
     }
 
-    public void transitionTo(TripStatus next) {
-        if (next == TripStatus.ASSIGNED) {
-            throw new IllegalArgumentException("Use assign(driverId) to move a trip to ASSIGNED");
-        }
-        moveTo(next);
-    }
-
     public void assign(UUID driverId) {
         Objects.requireNonNull(driverId, "driverId must not be null");
         moveTo(TripStatus.ASSIGNED);
         this.driverId = driverId;
+        this.assignedAt = Instant.now();
+    }
+
+    public void start() {
+        moveTo(TripStatus.IN_PROGRESS);
+        this.startedAt = Instant.now();
+    }
+
+    public void complete() {
+        moveTo(TripStatus.COMPLETED);
+        this.completedAt = Instant.now();
+    }
+
+    public void cancel() {
+        moveTo(TripStatus.CANCELLED);
+        this.cancelledAt = Instant.now();
+    }
+
+    public void expireSearch() {
+        moveTo(TripStatus.NO_DRIVERS_AVAILABLE);
+        this.searchExpiredAt = Instant.now();
     }
 
     private void moveTo(TripStatus next) {
-        Objects.requireNonNull(next, "next status must not be null");
         Set<TripStatus> allowed = status.allowedNext();
         if (!allowed.contains(next)) {
             throw new InvalidTripStatusTransitionException(status, next, allowed);

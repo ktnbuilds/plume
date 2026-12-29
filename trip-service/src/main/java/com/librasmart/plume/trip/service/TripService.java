@@ -4,7 +4,6 @@ import com.librasmart.plume.trip.dto.TripRequestDto;
 import com.librasmart.plume.trip.entity.EventType;
 import com.librasmart.plume.trip.entity.OutboxEvent;
 import com.librasmart.plume.trip.entity.Trip;
-import com.librasmart.plume.trip.entity.TripStatus;
 import com.librasmart.plume.trip.event.TripRequested;
 import com.librasmart.plume.trip.exception.TripNotFoundException;
 import com.librasmart.plume.trip.repository.OutboxEventRepository;
@@ -64,6 +63,6 @@ public class TripService {
     @Transactional
     public void cancelTrip(UUID tripId) {
         Trip trip = getTrip(tripId);
-        trip.transitionTo(TripStatus.CANCELLED);
+        trip.cancel();
     }
 }
