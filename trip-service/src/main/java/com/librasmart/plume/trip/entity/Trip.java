@@ -18,7 +18,7 @@ public class Trip {
     @Id @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false)
+    @Column(nullable = false, updatable = false)
     private UUID riderId;
 
     private UUID driverId;
@@ -29,15 +29,27 @@ public class Trip {
 
     @Embedded
     @AttributeOverrides({
-        @AttributeOverride(name = "latitude", column = @Column(name = "pickup_latitude", nullable = false)),
-        @AttributeOverride(name = "longitude", column = @Column(name = "pickup_longitude", nullable = false))
+        @AttributeOverride(
+                name = "latitude",
+                column = @Column(name = "pickup_latitude", nullable = false, updatable = false)
+        ),
+        @AttributeOverride(
+                name = "longitude",
+                column = @Column(name = "pickup_longitude", nullable = false, updatable = false)
+        )
     })
     private Location pickupLocation;
 
     @Embedded
     @AttributeOverrides({
-        @AttributeOverride(name = "latitude", column = @Column(name = "dropoff_latitude", nullable = false)),
-        @AttributeOverride(name = "longitude", column = @Column(name = "dropoff_longitude", nullable = false))
+        @AttributeOverride(
+                name = "latitude",
+                column = @Column(name = "dropoff_latitude", nullable = false, updatable = false)
+        ),
+        @AttributeOverride(
+                name = "longitude",
+                column = @Column(name = "dropoff_longitude", nullable = false, updatable = false)
+        )
     })
     private Location dropoffLocation;
 
