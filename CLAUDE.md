@@ -27,7 +27,7 @@ docker compose up -d
 ./mvnw test -Dtest=ClassName#method     # single test method
 ```
 
-trip-service needs `DB_URL`, `DB_USER`, `DB_PASSWORD` set in the environment (e.g. `DB_URL=jdbc:postgresql://localhost:5433/trip_db`, `DB_USER=trip_user`). The existing `@SpringBootTest` context-load tests need the infra running. Schema is managed by Hibernate `ddl-auto: update` (no Flyway/Liquibase).
+trip-service needs `DB_URL`, `DB_USER`, `DB_PASSWORD` set in the environment (e.g. `DB_URL=jdbc:postgresql://localhost:5433/trip_db`, `DB_USER=trip_user`). The existing `@SpringBootTest` context-load tests need the infra running. Schema is managed by Hibernate `ddl-auto: update` (no Flyway/Liquibase). It does not update the check constraints Hibernate generates for enum columns, so after adding an `EventType` or `TripStatus` value, existing databases must drop the old constraint by hand (e.g. `outbox_events_event_type_check`) or inserts fail.
 
 ## Architecture
 
@@ -37,18 +37,20 @@ No service calls another over HTTP or reads another's database. Each consumer ke
 All trip events go to a single topic, `trip-events` (constant `TripEventProducer.TOPIC`, declared as a `NewTopic` bean in `KafkaConfig`), keyed by trip id so a trip's events stay ordered. The matching listener hardcodes the same topic string.
 
 Type headers are disabled on both sides. Dispatch is by the `eventType` field in the payload instead:
-- trip-service: `EventType` enum (e.g. `TRIP_REQUESTED`) stored on each outbox row.
-- matching-service: `spring.json.value.default.type` is the sealed interface `TripEvent`, which uses `@JsonTypeInfo(property = "eventType")` + `@JsonSubTypes` to pick the record. Unknown types fall back to `UnknownTripEvent` instead of failing. A new event type needs a new `EventType` value in trip-service and a new record + `@JsonSubTypes` entry (and `permits` clause) in matching-service.
+- trip-service: domain events are records implementing the sealed interface `trip/event/TripEvent` (`tripId()`, `occurredAt()`, `eventType()`). The `EventType` enum (`TRIP_REQUESTED`, `TRIP_CANCELLED`) is stored on each outbox row.
+- matching-service: `spring.json.value.default.type` is the sealed interface `TripEvent`, which uses `@JsonTypeInfo(property = "eventType")` + `@JsonSubTypes` to pick the record. Unknown types fall back to `UnknownTripEvent` instead of failing. A new event type needs a new `EventType` value and `TripEvent` record (and `permits` clause) in trip-service, and a new record + `@JsonSubTypes` entry (and `permits` clause) in matching-service, plus a case in `TripEventListener`'s exhaustive `switch`.
+
+The matching consumer wraps `JacksonJsonDeserializer` in `ErrorHandlingDeserializer`, so messages that cannot be deserialized are logged and skipped (no dead-letter topic yet).
 
 ### Transactional outbox (trip-service)
-`TripService.createTrip` saves the `Trip` and an `OutboxEvent` (`tripId`, `eventType`, JSON `payload` as `ObjectNode`, `createdAt`, nullable `publishedAt`) in **one transaction**. Domain code must not publish to Kafka directly; new events should be written to the outbox the same way. The domain event record (e.g. `trip/event/TripRequested`) holds only domain fields.
+`TripService.createTrip` and `cancelTrip` save the `Trip` and an `OutboxEvent` (`tripId`, `eventType`, JSON `payload` as `ObjectNode`, `createdAt`, nullable `publishedAt`) in **one transaction**. Domain code must not publish to Kafka directly; new events should be written to the outbox the same way, through `TripService.saveToOutbox(TripEvent)`. The domain event record (e.g. `trip/event/TripRequested`) holds the domain fields and `occurredAt`, taken from the matching timestamp on the trip.
 
-`OutboxPublisher` is the relay: a `@Scheduled` job (`outbox.publisher.fixed-delay`, default 1000 ms) that repeatedly takes the oldest unpublished row (`findFirstByPublishedAtIsNullOrderByCreatedAtAscIdAsc`), enriches a copy of the payload with envelope fields `eventId` (outbox row id), `eventType`, `occurredAt`, sends it via `TripEventProducer` and waits for the ack (10 s timeout), then calls `OutboxEventService.markAsPublished(id)` in its own transaction. On any failure it stops the batch and retries on the next tick, so delivery is **at-least-once** and in order; consumers should dedupe by `eventId`. Scheduling is switched off with `outbox.publisher.enabled=false` (`SchedulingConfig`).
+`OutboxPublisher` is the relay: a `@Scheduled` job (`outbox.publisher.fixed-delay`, default 1000 ms) that repeatedly takes the oldest unpublished row (`findFirstByPublishedAtIsNullOrderByCreatedAtAscIdAsc`), enriches a copy of the payload with envelope fields `eventId` (outbox row id) and `eventType`, sends it via `TripEventProducer` and waits for the ack (10 s timeout), then calls `OutboxEventService.markAsPublished(id)` in its own transaction. On any failure it stops the batch and retries on the next tick, so delivery is **at-least-once** and in order; consumers should dedupe by `eventId`. Scheduling is switched off with `outbox.publisher.enabled=false` (`SchedulingConfig`).
 
 `idx_outbox_published_at` indexes `outbox_events` (a TODO in `OutboxEvent` is to make it a partial index on unpublished rows).
 
 ### Trip state machine
-`TripStatus.allowedNext()` defines legal transitions (`REQUESTED → ASSIGNED | CANCELLED | NO_DRIVERS_AVAILABLE`, `ASSIGNED → IN_PROGRESS | CANCELLED`, `IN_PROGRESS → COMPLETED`). Mutate status only through `Trip.transitionTo(next)` or `Trip.assign(driverId)` (the only way to reach `ASSIGNED`, since it also sets `driverId`; `transitionTo(ASSIGNED)` throws). Illegal moves throw `InvalidTripStatusTransitionException` (mapped to 409). `Trip` has `@Version` optimistic locking (conflicts also map to 409).
+`TripStatus.allowedNext()` defines legal transitions (`REQUESTED → ASSIGNED | CANCELLED | NO_DRIVERS_AVAILABLE`, `ASSIGNED → IN_PROGRESS | CANCELLED`, `IN_PROGRESS → COMPLETED`). Mutate status only through `Trip.assign(driverId)`, `start()`, `complete()`, `cancel()` and `expireSearch()` (→ `NO_DRIVERS_AVAILABLE`). Each also sets its timestamp (`assignedAt`, `startedAt`, `completedAt`, `cancelledAt`, `searchExpiredAt`); there is no generic status setter. Illegal moves throw `InvalidTripStatusTransitionException` (mapped to 409). `Trip` has `@Version` optimistic locking (conflicts also map to 409).
 
 ### REST conventions (trip-service)
 - Endpoints: `POST /trips`, `GET /trips/{id}`, `GET /trips` (paged), `PATCH /trips/{id}/cancel`.

@@ -65,15 +65,20 @@ Kafka is used to facilitate asynchronous communication between services.
 - Kafka type headers are disabled, so services share an event contract (field names and `eventType` values) rather than Java class names.
 - Kafka consumer groups support independent event consumption and offset management.
 
-The first event, `TRIP_REQUESTED`, tells the Matching Service that a new trip has been created.
+Two events are currently published:
+
+- `TRIP_REQUESTED`: a new trip has been created.
+- `TRIP_CANCELLED`: a trip has been cancelled.
+
+The Matching Service currently logs both. Messages it cannot deserialize are logged and skipped, so they don't block the events behind them.
 
 ### 3. Transactional Outbox Pattern
 
 To address the dual-write problem associated with persisting application data and publishing events, Plume uses the transactional outbox pattern.
 
-When a trip is created, the trip record and its corresponding event are persisted within the same database transaction.
+When a trip is created or cancelled, the trip record and its corresponding event are persisted within the same database transaction.
 
-This ensures that either both records are committed or neither is, preventing inconsistencies where a trip is successfully persisted but its corresponding event is lost.
+This ensures that either both records are committed or neither is, preventing inconsistencies where a trip change is successfully persisted but its corresponding event is lost.
 
 A scheduled **outbox publisher** then relays these events to Kafka:
 
@@ -98,7 +103,7 @@ stateDiagram-v2
     IN_PROGRESS --> COMPLETED
 ```
 
-Invalid transitions are rejected with `409 Conflict`. Trips also use optimistic locking, so concurrent updates to the same trip cannot silently overwrite each other.
+Each transition also records when it happened (for example `assignedAt` or `cancelledAt`). Invalid transitions are rejected with `409 Conflict`. Trips also use optimistic locking, so concurrent updates to the same trip cannot silently overwrite each other.
 
 ### 5. Containerized Infrastructure
 
