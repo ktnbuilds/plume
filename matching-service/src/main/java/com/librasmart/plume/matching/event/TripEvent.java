@@ -11,5 +11,6 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 )
 @JsonSubTypes({
         @JsonSubTypes.Type(value = TripRequested.class, name = "TRIP_REQUESTED"),
+        @JsonSubTypes.Type(value = TripCancelled.class, name = "TRIP_CANCELLED")
 })
-public sealed interface TripEvent permits TripRequested, UnknownTripEvent { }
+public sealed interface TripEvent permits TripRequested, TripCancelled, UnknownTripEvent { }
